@@ -58,8 +58,8 @@
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
-    "pretest": "npm run compile && node -e \"require('fs').cpSync('src/test/fixtures','out/test/fixtures',{recursive:true})\"",
-    "test": "mocha --ui tdd out/test/**/*.test.js"
+    "pretest": "npm run compile && node -e \"require('fs').cpSync('src/test/fixtures','out/test/fixtures',{recursive:true}) && require('fs').cpSync('src/test/vscode-mock.js','out/test/vscode-mock.js') && require('fs').cpSync('src/test/setup.js','out/test/setup.js')\"",
+    "test": "mocha --ui tdd --require ./out/test/setup.js out/test/**/*.test.js"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.0",
