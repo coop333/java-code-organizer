@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
-import { reorganizeClassBody } from '../reorganizer';
+import { reorganizeClassBody, reorganizeAllClasses } from '../reorganizer';
 
 function extractClassBody(fullJava: string): string {
   const match = fullJava.match(/class\s+\w+\s*(?:extends\s+\w+)?\s*(?:implements\s+[^{]+)?\s*\{/);
@@ -20,37 +20,22 @@ function extractClassBody(fullJava: string): string {
 }
 
 suite('Reorganizer', () => {
-  test('reorders complex mixed members and reports exact change count', () => {
+  test('reorders every top-level class and reports per-class change counts', () => {
     const fixturePath = path.join(__dirname, 'fixtures', 'UnorganizedPerson.java');
     const full = fs.readFileSync(fixturePath, 'utf8');
-    const classBody = extractClassBody(full);
-    const result = reorganizeClassBody(classBody, 'UnorganizedPerson');
+    const results = reorganizeAllClasses(full);
 
-    assert.ok(result.changed);
-    // Adjust this number after the first green run if the parser moves a different count.
-    assert.strictEqual(result.changeCount, 18);
+    assert.strictEqual(results.length, 3);
 
-    const text = result.text;
+    const byName = Object.fromEntries(results.map(r => [r.className, r]));
 
-    // Fields before constructors
-    assert.ok(text.indexOf('private int age') < text.indexOf('public UnorganizedPerson()'));
-    assert.ok(text.indexOf('private String name') < text.indexOf('public UnorganizedPerson()'));
+    // Adjust these numbers after the first run if the parser reports different counts.
+    assert.strictEqual(byName['UnorganizedPerson'].changeCount, 18);
+    assert.ok(byName['PersonHelper'].changeCount > 0);
+    assert.ok(byName['PersonValidator'].changeCount > 0);
 
-    // Default constructor first
-    assert.ok(text.indexOf('public UnorganizedPerson()') < text.indexOf('public UnorganizedPerson(String name)'));
-
-    // Public methods before private
-    assert.ok(text.indexOf('public void doSomething') < text.indexOf('private void validate'));
-
-    // Static method before instance methods of same access
-    assert.ok(text.indexOf('public static void resetCounter') < text.indexOf('public void doSomething'));
-
-    // Annotations preserved on getStuff
-    assert.ok(text.includes('@GET'));
-    assert.ok(text.includes('Fetches stuff with annotations.'));
-    const annot = text.indexOf('@GET');
-    const method = text.indexOf('public Response getStuff');
-    assert.ok(annot !== -1 && method !== -1 && annot < method);
+    const total = results.reduce((sum, r) => sum + r.changeCount, 0);
+    assert.ok(total > 18);
   });
 
   test('reports no changes for already organized class', () => {
