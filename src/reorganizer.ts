@@ -12,9 +12,14 @@ interface Member {
   isDefaultConstructor: boolean;
 }
 
-function isCommentOrBlank(line: string): boolean {
+function isLeadingLine(line: string): boolean {
   const t = line.trim();
-  return !t || t.startsWith('//') || t.startsWith('/*') || t.startsWith('*') || t.startsWith('*/');
+  return !t ||
+    t.startsWith('//') ||
+    t.startsWith('/*') ||
+    t.startsWith('*') ||
+    t.startsWith('*/') ||
+    t.startsWith('@');
 }
 
 function getAccess(text: string): Access {
@@ -31,7 +36,7 @@ function parseMembers(body: string): Member[] {
 
   while (i < lines.length) {
     const leading: string[] = [];
-    while (i < lines.length && isCommentOrBlank(lines[i])) {
+    while (i < lines.length && isLeadingLine(lines[i])) {
       leading.push(lines[i]);
       i++;
     }
@@ -72,7 +77,7 @@ function parseMembers(body: string): Member[] {
 
 function classifyMember(text: string): Member | null {
   const lines = text.split(/\r?\n/);
-  const codeLines = lines.filter(l => !isCommentOrBlank(l));
+  const codeLines = lines.filter(l => !isLeadingLine(l));
   const codeText = codeLines.join('\n').trim();
   if (!codeText) return null;
 
