@@ -88,3 +88,32 @@ public class UnorganizedPerson {
         void help() {}
     }
 }
+
+/**
+ * Package-private helper class in the same file.
+ */
+class PersonHelper {
+
+    private String label;
+
+    public PersonHelper() {
+    }
+
+    public String getLabel() {
+        return label;
+    }
+
+    public void setLabel(String label) {
+        this.label = label;
+    }
+}
+
+/**
+ * Another top-level class in the same compilation unit.
+ */
+class PersonValidator {
+
+    public boolean isValid(UnorganizedPerson person) {
+        return person != null;
+    }
+}
