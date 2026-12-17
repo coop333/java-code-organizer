@@ -1,7 +1,6 @@
 package com.example.person;
 
 import java.util.List;
-import java.util.ArrayList;
 import javax.ws.rs.GET;
 import javax.ws.rs.Path;
 import javax.ws.rs.Produces;
@@ -15,10 +14,7 @@ import javax.ws.rs.core.MediaType;
                 title = "Person",
                 version = "1.0",
                 description = "Testing reorganization of a class.."
-        ),
-        tags = {
-            @Tag(name = "Stuff", description = "Do stuff.")
-        })
+        ))
 @Path("/v1.0/person")
 public class UnorganizedPerson {
 
@@ -35,7 +31,11 @@ public class UnorganizedPerson {
         return age;
     }
 
+    protected String nickname;
+
     private int age;
+
+    public static final String DEFAULT_NAME = "unknown";
 
     public UnorganizedPerson() {
     }
@@ -51,6 +51,8 @@ public class UnorganizedPerson {
     private void validate() {
     }
 
+    static int counter;
+
     /**
      * Fetches stuff with annotations.
      */
@@ -60,25 +62,29 @@ public class UnorganizedPerson {
     @Operation(
         summary = "Get stuff",
         description = "does cool stuff",
-        tags = {
-            "Stuff section"
-        })
+        tags = { "Stuff section" })
     @ApiResponses({
-        @ApiResponse(
-            responseCode = "200",
-            description = "ok",
-            content = @Content(mediaType = "application/json",
-                schema = @Schema(implementation = Stuff.class))),
-        @ApiResponse(responseCode = "401", description = "Token expired or invalid."),
-        @ApiResponse(responseCode = "403", description = "Access not permitted."),
-        @ApiResponse(responseCode = "429", description = "Rate limit reached."),
-        @ApiResponse(responseCode = "500", description = "Internal server error."),
-        @ApiResponse(responseCode = "503", description = "Service unavailable or timeout.")
+        @ApiResponse(responseCode = "200", description = "ok")
     })
     public Response getStuff() {
         return "stuff";
     }
 
     public void doSomething() {
+    }
+
+    protected void onInit() {
+    }
+
+    private static final int MAX_AGE = 150;
+
+    void packageMethod() {
+    }
+
+    public static void resetCounter() {
+    }
+
+    private static class NestedHelper {
+        void help() {}
     }
 }
