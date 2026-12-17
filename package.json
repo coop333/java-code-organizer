@@ -58,7 +58,7 @@
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
-    "pretest": "npm run compile",
+    "pretest": "npm run compile && node -e \"require('fs').cpSync('src/test/fixtures','out/test/fixtures',{recursive:true})\"",
     "test": "mocha --ui tdd out/test/**/*.test.js"
   },
   "devDependencies": {
