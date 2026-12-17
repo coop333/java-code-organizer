@@ -5,12 +5,13 @@ A VS Code extension inspired by CodeMaid that provides cleanup, organization, an
 ## Features
 
 - **Java: Cleanup & Organize** — Organizes imports, reorganizes members, and reformats the file
-- **Java: Reorganize Members** — Reorders class members in CodeMaid style:
-  1. Private fields (alphabetized)
-  2. Constructors (default constructor first)
-  3. Public properties / getters+setters (alphabetized)
-  4. Public methods (alphabetized)
-  5. Private methods (alphabetized)
+- **Java: Reorganize Members** — Reorders class members closer to CodeMaid / StyleCop conventions:
+  1. Nested types (classes, enums, interfaces, records) — static first, then by access (public → protected → package → private), alphabetized
+  2. Fields — static first, then by access, alphabetized
+  3. Constructors — default (no-arg) first, then others
+  4. Properties (getters/setters) — static first, then by access, alphabetized
+  5. Methods — static first, then by access, alphabetized
+  6. Explicit interface implementations
 - **Java: Reformat** — Formats the current Java file
 - **Java: Organize Imports** — Sorts/organizes import statements
 
@@ -30,7 +31,7 @@ Commands are also available in the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+
 
 ## Notes
 
-The member reorganizer uses a lightweight parser suitable for typical classes. Complex nested types, annotations, or multi-class files may need manual adjustment. For production use, integrating with the Java Language Server AST is recommended.
+The member reorganizer uses a lightweight parser suitable for typical classes. Complex nested types, heavy annotations, or multi-class files may need manual adjustment. For production use, integrating with the Java Language Server AST is recommended.
 
 ## Development
 
