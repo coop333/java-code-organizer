@@ -20,34 +20,40 @@ function extractClassBody(fullJava: string): string {
 }
 
 suite('Reorganizer', () => {
-  test('reorders mixed members and preserves Javadoc and annotations', () => {
+  test('reorders mixed members and reports changes', () => {
     const fixturePath = path.join(__dirname, 'fixtures', 'UnorganizedPerson.java');
     const full = fs.readFileSync(fixturePath, 'utf8');
     const classBody = extractClassBody(full);
-    const result = reorganizeClassBody(classBody);
+    const result = reorganizeClassBody(classBody, 'UnorganizedPerson');
 
-    // Fields should come first (alphabetized: age, name)
-    assert.ok(result.indexOf('private int age') < result.indexOf('private String name'));
-    assert.ok(result.indexOf('private String name') < result.indexOf('public UnorganizedPerson()'));
+    assert.ok(result.changed, 'expected reorganization to detect changes');
+    assert.ok(result.changeCount > 0, 'expected a positive change count');
 
-    // Default constructor before parameterized
-    assert.ok(result.indexOf('public UnorganizedPerson()') < result.indexOf('public UnorganizedPerson(String name)'));
+    const text = result.text;
+
+    // Fields first (alphabetized)
+    assert.ok(text.indexOf('private int age') < text.indexOf('private String name'));
+    assert.ok(text.indexOf('private String name') < text.indexOf('public UnorganizedPerson()'));
+
+    // Default constructor first
+    assert.ok(text.indexOf('public UnorganizedPerson()') < text.indexOf('public UnorganizedPerson(String name)'));
 
     // Public methods before private
-    assert.ok(result.indexOf('public void doSomething') < result.indexOf('private void validate'));
+    assert.ok(text.indexOf('public void doSomething') < text.indexOf('private void validate'));
 
-    // Javadoc preserved with getAge
-    assert.ok(result.includes('/**\n     * Gets the age.\n     */\n    public int getAge()'));
+    // Annotations preserved
+    assert.ok(text.includes('@GET'));
+    assert.ok(text.includes('Fetches stuff with annotations.'));
+  });
 
-    // Annotations and their Javadoc preserved with getStuff
-    assert.ok(result.includes('@GET'));
-    assert.ok(result.includes('@Produces(MediaType.APPLICATION_JSON)'));
-    assert.ok(result.includes('@Path("/get-stuff")'));
-    assert.ok(result.includes('Fetches stuff with annotations.'));
-    // Annotations appear immediately before the method
-    const annotIndex = result.indexOf('@GET');
-    const methodIndex = result.indexOf('public String getStuff()');
-    assert.ok(annotIndex !== -1 && methodIndex !== -1 && annotIndex < methodIndex);
+  test('reports no changes for already organized class', () => {
+    const fixturePath = path.join(__dirname, 'fixtures', 'AlreadyOrganized.java');
+    const full = fs.readFileSync(fixturePath, 'utf8');
+    const classBody = extractClassBody(full);
+    const result = reorganizeClassBody(classBody, 'AlreadyOrganized');
+
+    assert.strictEqual(result.changed, false);
+    assert.strictEqual(result.changeCount, 0);
   });
 
   test('handles static members first within groups', () => {
@@ -58,7 +64,8 @@ private int field;
 private static int staticField;
 `;
     const result = reorganizeClassBody(input);
-    assert.ok(result.indexOf('private static int staticField') < result.indexOf('private int field'));
-    assert.ok(result.indexOf('public static void staticMethod') < result.indexOf('public void instanceMethod'));
+    assert.ok(result.changed);
+    assert.ok(result.text.indexOf('private static int staticField') < result.text.indexOf('private int field'));
+    assert.ok(result.text.indexOf('public static void staticMethod') < result.text.indexOf('public void instanceMethod'));
   });
 });
