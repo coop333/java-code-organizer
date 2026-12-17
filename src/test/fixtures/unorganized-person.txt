@@ -1,0 +1,31 @@
+public void setName(String name) {
+    this.name = name;
+}
+
+private String name;
+
+/**
+ * Gets the age.
+ */
+public int getAge() {
+    return age;
+}
+
+private int age;
+
+public Person() {
+}
+
+public Person(String name) {
+    this.name = name;
+}
+
+public String getName() {
+    return name;
+}
+
+private void validate() {
+}
+
+public void doSomething() {
+}
