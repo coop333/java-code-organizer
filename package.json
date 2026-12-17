@@ -1,0 +1,71 @@
+{
+  "name": "java-code-organizer",
+  "displayName": "Java Code Organizer",
+  "description": "Cleanup, organize, and reformat Java files (inspired by CodeMaid)",
+  "version": "0.2.0",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Formatters",
+    "Other"
+  ],
+  "activationEvents": [
+    "onLanguage:java"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "javaCodeOrganizer.cleanup",
+        "title": "Java: Cleanup & Organize"
+      },
+      {
+        "command": "javaCodeOrganizer.reorganize",
+        "title": "Java: Reorganize Members"
+      },
+      {
+        "command": "javaCodeOrganizer.reformat",
+        "title": "Java: Reformat"
+      },
+      {
+        "command": "javaCodeOrganizer.organizeImports",
+        "title": "Java: Organize Imports"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "javaCodeOrganizer.cleanup",
+        "key": "ctrl+shift+m",
+        "mac": "cmd+shift+m",
+        "when": "editorLangId == java"
+      },
+      {
+        "command": "javaCodeOrganizer.reorganize",
+        "key": "ctrl+shift+r",
+        "mac": "cmd+shift+r",
+        "when": "editorLangId == java"
+      },
+      {
+        "command": "javaCodeOrganizer.reformat",
+        "key": "ctrl+shift+f",
+        "mac": "cmd+shift+f",
+        "when": "editorLangId == java"
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "pretest": "npm run compile",
+    "test": "mocha --ui tdd out/test/**/*.test.js"
+  },
+  "devDependencies": {
+    "@types/mocha": "^10.0.0",
+    "@types/node": "^20.x",
+    "@types/vscode": "^1.85.0",
+    "mocha": "^10.2.0",
+    "typescript": "^5.3.0"
+  }
+}
