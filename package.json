@@ -2,7 +2,7 @@
   "name": "java-code-organizer",
   "displayName": "Java Code Organizer",
   "description": "Cleanup, organize, and reformat Java files (inspired by CodeMaid)",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -21,6 +21,10 @@
         "title": "Java: Cleanup & Organize"
       },
       {
+        "command": "javaCodeOrganizer.reorganize",
+        "title": "Java: Reorganize Members"
+      },
+      {
         "command": "javaCodeOrganizer.reformat",
         "title": "Java: Reformat"
       },
@@ -34,6 +38,12 @@
         "command": "javaCodeOrganizer.cleanup",
         "key": "ctrl+shift+m",
         "mac": "cmd+shift+m",
+        "when": "editorLangId == java"
+      },
+      {
+        "command": "javaCodeOrganizer.reorganize",
+        "key": "ctrl+shift+r",
+        "mac": "cmd+shift+r",
         "when": "editorLangId == java"
       },
       {
