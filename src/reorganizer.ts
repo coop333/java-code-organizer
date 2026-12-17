@@ -20,6 +20,12 @@ export interface ReorganizeResult {
   changeCount: number;
 }
 
+export interface ClassReorganizeResult {
+  className: string;
+  changed: boolean;
+  changeCount: number;
+}
+
 interface ClassSpan {
   name: string;
   bodyStart: number;
@@ -53,7 +59,6 @@ function findTopLevelClasses(text: string): ClassSpan[] {
 
   while ((match = classRegex.exec(text)) !== null) {
     const name = match[1];
-    // Find the opening brace of this class
     let bracePos = text.indexOf('{', match.index + match[0].length - 1);
     if (bracePos === -1) continue;
 
@@ -354,6 +359,20 @@ export function reorganizeClassBody(classBody: string, className?: string): Reor
   };
 }
 
+/** Pure function for testing: reorganizes every top-level class and returns per-class results. */
+export function reorganizeAllClasses(fullText: string): ClassReorganizeResult[] {
+  const classes = findTopLevelClasses(fullText);
+  return classes.map(cls => {
+    const body = fullText.substring(cls.bodyStart, cls.bodyEnd);
+    const result = reorganizeClassBody(body, cls.name);
+    return {
+      className: cls.name,
+      changed: result.changed,
+      changeCount: result.changeCount
+    };
+  });
+}
+
 export async function reorganizeMembers(editor: vscode.TextEditor): Promise<void> {
   const doc = editor.document;
   let text = doc.getText();
@@ -364,7 +383,6 @@ export async function reorganizeMembers(editor: vscode.TextEditor): Promise<void
     return;
   }
 
-  // Process from the end so earlier offsets stay valid
   let totalChanges = 0;
   for (let i = classes.length - 1; i >= 0; i--) {
     const cls = classes[i];
