@@ -347,7 +347,7 @@ export async function reorganizeMembers(editor: vscode.TextEditor): Promise<void
   const result = reorganizeClassBody(classBody, className);
 
   if (!result.changed) {
-    vscode.window.showInformationMessage('Members are already organized.');
+    vscode.window.showInformationMessage('No changes needed — members are already organized.');
     return;
   }
 
@@ -357,4 +357,8 @@ export async function reorganizeMembers(editor: vscode.TextEditor): Promise<void
   await editor.edit(edit => {
     edit.replace(fullRange, newText);
   });
+
+  const count = result.changeCount;
+  const noun = count === 1 ? 'member' : 'members';
+  vscode.window.showInformationMessage(`Reorganized ${count} ${noun}.`);
 }
