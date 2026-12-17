@@ -8,6 +8,7 @@ interface Member {
   access: Access;
   isStatic: boolean;
   name: string;
+  propertyName?: string; // base field name for getters/setters
   text: string;
   isDefaultConstructor: boolean;
 }
@@ -130,7 +131,6 @@ function extractName(codeLines: string[], isField: boolean): string {
       const m = t.match(/\b([A-Za-z_]\w*)\s*[=;]/);
       if (m) return m[1];
     } else {
-      // Prefer the identifier immediately before the opening parenthesis of the method/constructor
       const m = t.match(/\b([A-Za-z_]\w*)\s*\(/);
       if (m) return m[1];
     }
@@ -165,8 +165,6 @@ function classifyMember(text: string, className?: string): Member | null {
   const looksLikeMethodDecl = /\w+\s*\([^)]*\)\s*(\{|;)/.test(codeText);
   const isField = lastLine.endsWith(';') && !looksLikeMethodDecl && !isNestedType && !isConstructor;
 
-  // Treat all non-constructor, non-field methods as methods (including getXxx/setXxx).
-  // This keeps alphabetical sorting consistent and avoids misclassifying methods like getStuff as properties.
   const isMethod = looksLikeMethodDecl && !isConstructor && !isNestedType && !isField;
   const isExplicit = /^\w+\.\w+\s*\(/.test(firstLine);
 
@@ -209,7 +207,35 @@ function classifyMember(text: string, className?: string): Member | null {
   };
 }
 
+/** Promote methods to properties when getXxx/setXxx matches a private field. */
+function promoteProperties(members: Member[]): Member[] {
+  const privateFields = new Set(
+    members
+      .filter(m => m.kind === 'field' && m.access === 'private')
+      .map(m => m.name.toLowerCase())
+  );
+
+  return members.map(m => {
+    if (m.kind !== 'method') return m;
+
+    const match = m.name.match(/^(get|set)([A-Z]\w*)$/);
+    if (!match) return m;
+
+    const base = match[2];
+    const baseLower = base.charAt(0).toLowerCase() + base.slice(1);
+    if (!privateFields.has(baseLower)) return m;
+
+    return {
+      ...m,
+      kind: 'property' as Kind,
+      propertyName: baseLower
+    };
+  });
+}
+
 function orderMembers(members: Member[]): Member[] {
+  const withProps = promoteProperties(members);
+
   const accessOrder: Access[] = ['public', 'protected', 'package', 'private'];
 
   const sortFn = (a: Member, b: Member) => {
@@ -220,21 +246,34 @@ function orderMembers(members: Member[]): Member[] {
     return a.name.localeCompare(b.name);
   };
 
-  const nested = members.filter(m => m.kind === 'nestedType').sort(sortFn);
-  const fields = members.filter(m => m.kind === 'field').sort(sortFn);
-  const constructors = members.filter(m => m.kind === 'constructor').sort((a, b) => {
+  const nested = withProps.filter(m => m.kind === 'nestedType').sort(sortFn);
+  const fields = withProps.filter(m => m.kind === 'field').sort(sortFn);
+  const constructors = withProps.filter(m => m.kind === 'constructor').sort((a, b) => {
     if (a.isDefaultConstructor && !b.isDefaultConstructor) return -1;
     if (!a.isDefaultConstructor && b.isDefaultConstructor) return 1;
     return a.text.localeCompare(b.text);
   });
-  const methods = members.filter(m => m.kind === 'method').sort(sortFn);
-  const explicit = members.filter(m => m.kind === 'explicitInterface').sort(sortFn);
-  const other = members.filter(m => m.kind === 'other');
+
+  // Group properties by propertyName so getter+setter stay together
+  const propertyMap = new Map<string, Member[]>();
+  for (const m of withProps.filter(x => x.kind === 'property')) {
+    const key = m.propertyName || m.name;
+    if (!propertyMap.has(key)) propertyMap.set(key, []);
+    propertyMap.get(key)!.push(m);
+  }
+  const propertyGroups = Array.from(propertyMap.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .flatMap(([, group]) => group.sort((a, b) => a.name.localeCompare(b.name)));
+
+  const methods = withProps.filter(m => m.kind === 'method').sort(sortFn);
+  const explicit = withProps.filter(m => m.kind === 'explicitInterface').sort(sortFn);
+  const other = withProps.filter(m => m.kind === 'other');
 
   return [
     ...nested,
     ...fields,
     ...constructors,
+    ...propertyGroups,
     ...methods,
     ...explicit,
     ...other
