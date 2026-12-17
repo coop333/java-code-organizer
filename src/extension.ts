@@ -63,7 +63,6 @@ async function reorganizeMembers(editor: vscode.TextEditor) {
   const doc = editor.document;
   const text = doc.getText();
 
-  // Basic class body extraction (handles simple single-class files)
   const classMatch = text.match(/class\s+\w+\s*(?:extends\s+\w+)?\s*(?:implements\s+[^{]+)?\s*\{/);
   if (!classMatch || classMatch.index === undefined) {
     vscode.window.showWarningMessage('Could not find a class to reorganize.');
@@ -96,8 +95,13 @@ async function reorganizeMembers(editor: vscode.TextEditor) {
   });
 }
 
+type Access = 'public' | 'protected' | 'private' | 'package';
+type Kind = 'nestedType' | 'field' | 'constructor' | 'property' | 'method' | 'explicitInterface' | 'other';
+
 interface Member {
-  kind: 'privateField' | 'constructor' | 'publicProperty' | 'publicMethod' | 'privateMethod' | 'other';
+  kind: Kind;
+  access: Access;
+  isStatic: boolean;
   name: string;
   text: string;
   isDefaultConstructor: boolean;
@@ -115,10 +119,10 @@ function parseMembers(body: string): Member[] {
       continue;
     }
 
-    // Detect start of a member (field, method, constructor)
-    if (/^(public|private|protected|static|final|abstract|synchronized|native|transient|volatile)\s+/.test(line) ||
-        /^[A-Z]/.test(line) || // constructor
-        line.includes('(')) {
+    if (/^(public|private|protected|static|final|abstract|class|enum|interface|record)\s+/.test(line) ||
+        /^[A-Z]/.test(line) ||
+        line.includes('(') ||
+        line.includes('class ') || line.includes('enum ') || line.includes('interface ')) {
 
       let memberLines: string[] = [];
       let braceCount = 0;
@@ -146,83 +150,100 @@ function parseMembers(body: string): Member[] {
   return members;
 }
 
+function getAccess(text: string): Access {
+  if (/\bprivate\b/.test(text)) return 'private';
+  if (/\bprotected\b/.test(text)) return 'protected';
+  if (/\bpublic\b/.test(text)) return 'public';
+  return 'package';
+}
+
 function classifyMember(text: string): Member | null {
   const trimmed = text.trim();
-  const isPrivate = /\bprivate\b/.test(trimmed);
-  const isPublic = /\bpublic\b/.test(trimmed) || (!/\b(private|protected)\b/.test(trimmed) && !trimmed.startsWith('class '));
-  const hasGetSet = /\b(get|set)\s*\(/.test(trimmed) || /\{[^}]*get\s*\(/s.test(trimmed) || /\{[^}]*set\s*\(/s.test(trimmed);
-  const isConstructor = /^[A-Z]\w*\s*\(/.test(trimmed.split('\n')[0].trim()) && !/\b(void|int|String|boolean|long|double|float|char|byte|short)\b/.test(trimmed.split('(')[0]);
-  const isMethod = /\w+\s*\([^)]*\)\s*\{/.test(trimmed) && !isConstructor;
-  const isField = /;\s*$/.test(trimmed.split('\n').pop()?.trim() || '') && !isMethod && !isConstructor;
+  const access = getAccess(trimmed);
+  const isStatic = /\bstatic\b/.test(trimmed);
+  const firstLine = trimmed.split('\n')[0].trim();
 
-  let kind: Member['kind'] = 'other';
+  const isNestedType = /\b(class|enum|interface|record)\b/.test(firstLine) && !firstLine.includes('(');
+  const isConstructor = /^[A-Z]\w*\s*\(/.test(firstLine) && !/\b(void|int|String|boolean|long|double|float|char|byte|short|Object)\b/.test(firstLine.split('(')[0]);
+  const isProperty = /\b(get|set)\s*\(/.test(trimmed) || /\{[^}]*\b(get|set)\b/.test(trimmed);
+  const isMethod = /\w+\s*\([^)]*\)\s*(\{|;)/.test(trimmed) && !isConstructor && !isNestedType;
+  const isField = /;\s*$/.test(trimmed.split('\n').pop()?.trim() || '') && !isMethod && !isConstructor && !isNestedType;
+  const isExplicit = /^\w+\.\w+\s*\(/.test(firstLine) || /\b\w+\.\w+\s*\(/.test(firstLine);
+
+  let kind: Kind = 'other';
   let name = 'unknown';
   let isDefaultConstructor = false;
 
-  if (isField && isPrivate) {
-    kind = 'privateField';
-    const match = trimmed.match(/\b(\w+)\s*[=;]/);
-    name = match ? match[1] : 'field';
+  if (isNestedType) {
+    kind = 'nestedType';
+    const m = firstLine.match(/\b(class|enum|interface|record)\s+(\w+)/);
+    name = m ? m[2] : 'type';
   } else if (isConstructor) {
     kind = 'constructor';
-    name = 'constructor';
+    name = 'ctor';
     isDefaultConstructor = /\(\s*\)/.test(trimmed);
-  } else if (hasGetSet && isPublic) {
-    kind = 'publicProperty';
-    const match = trimmed.match(/\b(\w+)\s*\(/);
-    name = match ? match[1] : 'prop';
-  } else if (isMethod && isPublic) {
-    kind = 'publicMethod';
-    const match = trimmed.match(/\b(\w+)\s*\(/);
-    name = match ? match[1] : 'method';
-  } else if (isMethod && isPrivate) {
-    kind = 'privateMethod';
-    const match = trimmed.match(/\b(\w+)\s*\(/);
-    name = match ? match[1] : 'method';
+  } else if (isExplicit) {
+    kind = 'explicitInterface';
+    const m = firstLine.match(/(\w+\.\w+)/);
+    name = m ? m[1] : 'explicit';
+  } else if (isProperty) {
+    kind = 'property';
+    const m = firstLine.match(/\b(\w+)\s*\(/);
+    name = m ? m[1] : 'prop';
+  } else if (isMethod) {
+    kind = 'method';
+    const m = firstLine.match(/\b(\w+)\s*\(/);
+    name = m ? m[1] : 'method';
   } else if (isField) {
-    kind = 'privateField'; // treat package-private as private for now
-    const match = trimmed.match(/\b(\w+)\s*[=;]/);
-    name = match ? match[1] : 'field';
+    kind = 'field';
+    const m = firstLine.match(/\b(\w+)\s*[=;]/);
+    name = m ? m[1] : 'field';
   }
 
-  return { kind, name, text: text.trimEnd(), isDefaultConstructor };
+  return {
+    kind,
+    access,
+    isStatic,
+    name,
+    text: text.trimEnd(),
+    isDefaultConstructor
+  };
 }
 
 function orderMembers(members: Member[]): Member[] {
-  const groups: Record<Member['kind'], Member[]> = {
-    privateField: [],
-    constructor: [],
-    publicProperty: [],
-    publicMethod: [],
-    privateMethod: [],
-    other: []
+  const accessOrder: Access[] = ['public', 'protected', 'package', 'private'];
+
+  const sortFn = (a: Member, b: Member) => {
+    // Static first
+    if (a.isStatic !== b.isStatic) return a.isStatic ? -1 : 1;
+    // Then by access
+    const ai = accessOrder.indexOf(a.access);
+    const bi = accessOrder.indexOf(b.access);
+    if (ai !== bi) return ai - bi;
+    // Then by name
+    return a.name.localeCompare(b.name);
   };
 
-  for (const m of members) {
-    groups[m.kind].push(m);
-  }
-
-  // Alphabetize within groups (except constructors handled specially)
-  const sortByName = (a: Member, b: Member) => a.name.localeCompare(b.name);
-  groups.privateField.sort(sortByName);
-  groups.publicProperty.sort(sortByName);
-  groups.publicMethod.sort(sortByName);
-  groups.privateMethod.sort(sortByName);
-
-  // Constructors: default first, then others alphabetically by signature if possible
-  groups.constructor.sort((a, b) => {
+  const nested = members.filter(m => m.kind === 'nestedType').sort(sortFn);
+  const fields = members.filter(m => m.kind === 'field').sort(sortFn);
+  const constructors = members.filter(m => m.kind === 'constructor').sort((a, b) => {
     if (a.isDefaultConstructor && !b.isDefaultConstructor) return -1;
     if (!a.isDefaultConstructor && b.isDefaultConstructor) return 1;
     return a.text.localeCompare(b.text);
   });
+  const properties = members.filter(m => m.kind === 'property').sort(sortFn);
+  const methods = members.filter(m => m.kind === 'method').sort(sortFn);
+  const explicit = members.filter(m => m.kind === 'explicitInterface').sort(sortFn);
+  const other = members.filter(m => m.kind === 'other');
 
   return [
-    ...groups.privateField,
-    ...groups.constructor,
-    ...groups.publicProperty,
-    ...groups.publicMethod,
-    ...groups.privateMethod,
-    ...groups.other
+    ...nested,
+    ...fields,
+    ...constructors,
+    ...properties,
+    ...methods,
+    ...explicit,
+    ...other
   ];
 }
 
