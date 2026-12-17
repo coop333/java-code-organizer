@@ -130,6 +130,7 @@ function extractName(codeLines: string[], isField: boolean): string {
       const m = t.match(/\b([A-Za-z_]\w*)\s*[=;]/);
       if (m) return m[1];
     } else {
+      // Prefer the identifier immediately before the opening parenthesis of the method/constructor
       const m = t.match(/\b([A-Za-z_]\w*)\s*\(/);
       if (m) return m[1];
     }
@@ -141,7 +142,6 @@ function isConstructorLine(firstLine: string, className?: string): boolean {
   if (!className) {
     return /^(?:public|private|protected|\s)*[A-Z]\w*\s*\(/.test(firstLine);
   }
-  // Strip optional modifiers and whitespace, then check for ClassName(
   const stripped = firstLine
     .replace(/^(?:public|private|protected|static|final|abstract|synchronized|native|strictfp)\s+/g, '')
     .trim();
@@ -165,8 +165,9 @@ function classifyMember(text: string, className?: string): Member | null {
   const looksLikeMethodDecl = /\w+\s*\([^)]*\)\s*(\{|;)/.test(codeText);
   const isField = lastLine.endsWith(';') && !looksLikeMethodDecl && !isNestedType && !isConstructor;
 
+  // Treat all non-constructor, non-field methods as methods (including getXxx/setXxx).
+  // This keeps alphabetical sorting consistent and avoids misclassifying methods like getStuff as properties.
   const isMethod = looksLikeMethodDecl && !isConstructor && !isNestedType && !isField;
-  const isProperty = /\b(get|set)\s*\(/.test(codeText) || /\{[^}]*\b(get|set)\b/.test(codeText);
   const isExplicit = /^\w+\.\w+\s*\(/.test(firstLine);
 
   let kind: Kind = 'other';
@@ -188,9 +189,6 @@ function classifyMember(text: string, className?: string): Member | null {
   } else if (isField) {
     kind = 'field';
     name = extractName(codeLines, true);
-  } else if (isProperty) {
-    kind = 'property';
-    name = extractName(codeLines, false);
   } else if (isMethod) {
     kind = 'method';
     name = extractName(codeLines, false);
@@ -229,7 +227,6 @@ function orderMembers(members: Member[]): Member[] {
     if (!a.isDefaultConstructor && b.isDefaultConstructor) return 1;
     return a.text.localeCompare(b.text);
   });
-  const properties = members.filter(m => m.kind === 'property').sort(sortFn);
   const methods = members.filter(m => m.kind === 'method').sort(sortFn);
   const explicit = members.filter(m => m.kind === 'explicitInterface').sort(sortFn);
   const other = members.filter(m => m.kind === 'other');
@@ -238,7 +235,6 @@ function orderMembers(members: Member[]): Member[] {
     ...nested,
     ...fields,
     ...constructors,
-    ...properties,
     ...methods,
     ...explicit,
     ...other
