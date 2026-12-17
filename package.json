@@ -1,8 +1,10 @@
 {
   "name": "java-code-organizer",
   "displayName": "Java Code Organizer",
-  "description": "Cleanup, organize, and reformat Java files (inspired by CodeMaid)",
+  "description": "Cleanup, organize, and reformat Java files (inspired by CodeMaid). Reorders class members, organizes imports, preserves Javadocs and nested annotations, and supports multi-class files.",
   "version": "0.2.0",
+  "publisher": "coop333",
+  "license": "MIT",
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -10,10 +12,27 @@
     "Formatters",
     "Other"
   ],
+  "keywords": [
+    "java",
+    "code cleanup",
+    "code organize",
+    "reformat",
+    "codemaid",
+    "imports",
+    "refactor"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/coop333/java-code-organizer.git"
+  },
+  "bugs": {
+    "url": "https://github.com/coop333/java-code-organizer/issues"
+  },
+  "homepage": "https://github.com/coop333/java-code-organizer#readme",
   "activationEvents": [
     "onLanguage:java"
   ],
-  "main": "./out/extension.js",
+  "main": "./ out/extension.js",
   "contributes": {
     "commands": [
       {
