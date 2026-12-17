@@ -8,7 +8,7 @@ interface Member {
   access: Access;
   isStatic: boolean;
   name: string;
-  propertyName?: string; // base field name for getters/setters
+  propertyName?: string;
   text: string;
   isDefaultConstructor: boolean;
 }
@@ -123,7 +123,16 @@ function isLeadingForClassify(line: string): boolean {
 }
 
 function extractName(codeLines: string[], isField: boolean): string {
-  for (const line of codeLines) {
+  // Prefer a line that looks like a real declaration (has an access modifier or return type)
+  const declarationLines = codeLines.filter(l => {
+    const t = l.trim();
+    return t && !isLeadingForClassify(l) &&
+      /^(public|private|protected|static|final|abstract|synchronized|native|strictfp|\w+)/.test(t);
+  });
+
+  const linesToSearch = declarationLines.length > 0 ? declarationLines : codeLines;
+
+  for (const line of linesToSearch) {
     const t = line.trim();
     if (!t || isLeadingForClassify(line)) continue;
 
@@ -131,7 +140,9 @@ function extractName(codeLines: string[], isField: boolean): string {
       const m = t.match(/\b([A-Za-z_]\w*)\s*[=;]/);
       if (m) return m[1];
     } else {
-      const m = t.match(/\b([A-Za-z_]\w*)\s*\(/);
+      // Method/constructor: identifier immediately before (
+      // Skip if the ( is part of an annotation (preceded by @)
+      const m = t.match(/(?<!@)\b([A-Za-z_]\w*)\s*\(/);
       if (m) return m[1];
     }
   }
@@ -207,7 +218,7 @@ function classifyMember(text: string, className?: string): Member | null {
   };
 }
 
-/** Promote methods to properties when getXxx/setXxx matches a private field. */
+/** Promote methods to properties only when getXxx/setXxx matches a real private field. */
 function promoteProperties(members: Member[]): Member[] {
   const privateFields = new Set(
     members
@@ -254,7 +265,6 @@ function orderMembers(members: Member[]): Member[] {
     return a.text.localeCompare(b.text);
   });
 
-  // Group properties by propertyName so getter+setter stay together
   const propertyMap = new Map<string, Member[]>();
   for (const m of withProps.filter(x => x.kind === 'property')) {
     const key = m.propertyName || m.name;
