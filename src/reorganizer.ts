@@ -12,14 +12,17 @@ interface Member {
   isDefaultConstructor: boolean;
 }
 
-function isLeadingLine(line: string): boolean {
+function isSimpleLeadingLine(line: string): boolean {
   const t = line.trim();
   return !t ||
     t.startsWith('//') ||
     t.startsWith('/*') ||
     t.startsWith('*') ||
-    t.startsWith('*/') ||
-    t.startsWith('@');
+    t.startsWith('*/');
+}
+
+function startsAnnotation(line: string): boolean {
+  return line.trim().startsWith('@');
 }
 
 function getAccess(text: string): Access {
@@ -36,10 +39,52 @@ function parseMembers(body: string): Member[] {
 
   while (i < lines.length) {
     const leading: string[] = [];
-    while (i < lines.length && isLeadingLine(lines[i])) {
-      leading.push(lines[i]);
-      i++;
+
+    // Collect comments, blanks, and complete multi-line annotations
+    while (i < lines.length) {
+      const line = lines[i];
+      const trimmed = line.trim();
+
+      if (isSimpleLeadingLine(line)) {
+        leading.push(line);
+        i++;
+        continue;
+      }
+
+      if (startsAnnotation(line)) {
+        // Start of annotation — consume until balanced parens/braces
+        let paren = 0;
+        let brace = 0;
+        let bracket = 0;
+        let started = false;
+
+        while (i < lines.length) {
+          const l = lines[i];
+          leading.push(l);
+          for (const ch of l) {
+            if (ch === '(') { paren++; started = true; }
+            else if (ch === ')') paren--;
+            else if (ch === '{') { brace++; started = true; }
+            else if (ch === '}') brace--;
+            else if (ch === '[') { bracket++; started = true; }
+            else if (ch === ']') bracket--;
+          }
+          i++;
+          // Simple single-line annotation with no open groups
+          if (!started && !l.trim().endsWith('(') && !l.trim().endsWith('{') && !l.trim().endsWith('[')) {
+            break;
+          }
+          // Multi-line: continue until all groups closed
+          if (started && paren <= 0 && brace <= 0 && bracket <= 0) {
+            break;
+          }
+        }
+        continue;
+      }
+
+      break; // not leading
     }
+
     if (i >= lines.length) break;
 
     const line = lines[i].trim();
@@ -75,9 +120,14 @@ function parseMembers(body: string): Member[] {
   return members;
 }
 
+function isLeadingForClassify(line: string): boolean {
+  const t = line.trim();
+  return !t || t.startsWith('//') || t.startsWith('/*') || t.startsWith('*') || t.startsWith('*/') || t.startsWith('@');
+}
+
 function classifyMember(text: string): Member | null {
   const lines = text.split(/\r?\n/);
-  const codeLines = lines.filter(l => !isLeadingLine(l));
+  const codeLines = lines.filter(l => !isLeadingForClassify(l));
   const codeText = codeLines.join('\n').trim();
   if (!codeText) return null;
 
