@@ -20,7 +20,7 @@ function extractClassBody(fullJava: string): string {
 }
 
 suite('Reorganizer', () => {
-  test('reorders mixed members and preserves Javadoc from realistic .java file', () => {
+  test('reorders mixed members and preserves Javadoc and annotations', () => {
     const fixturePath = path.join(__dirname, 'fixtures', 'UnorganizedPerson.java');
     const full = fs.readFileSync(fixturePath, 'utf8');
     const classBody = extractClassBody(full);
@@ -38,6 +38,16 @@ suite('Reorganizer', () => {
 
     // Javadoc preserved with getAge
     assert.ok(result.includes('/**\n     * Gets the age.\n     */\n    public int getAge()'));
+
+    // Annotations and their Javadoc preserved with getStuff
+    assert.ok(result.includes('@GET'));
+    assert.ok(result.includes('@Produces(MediaType.APPLICATION_JSON)'));
+    assert.ok(result.includes('@Path("/get-stuff")'));
+    assert.ok(result.includes('Fetches stuff with annotations.'));
+    // Annotations appear immediately before the method
+    const annotIndex = result.indexOf('@GET');
+    const methodIndex = result.indexOf('public String getStuff()');
+    assert.ok(annotIndex !== -1 && methodIndex !== -1 && annotIndex < methodIndex);
   });
 
   test('handles static members first within groups', () => {
