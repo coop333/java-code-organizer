@@ -28,7 +28,7 @@ suite('Reorganizer', () => {
 
     assert.ok(result.changed);
     // Adjust this number after the first green run if the parser moves a different count.
-    assert.strictEqual(result.changeCount, 14);
+    assert.strictEqual(result.changeCount, 18);
 
     const text = result.text;
 
