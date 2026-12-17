@@ -107,24 +107,33 @@ interface Member {
   isDefaultConstructor: boolean;
 }
 
+function isCommentOrBlank(line: string): boolean {
+  const t = line.trim();
+  return !t || t.startsWith('//') || t.startsWith('/*') || t.startsWith('*') || t.startsWith('*/');
+}
+
 function parseMembers(body: string): Member[] {
   const members: Member[] = [];
   const lines = body.split(/\r?\n/);
   let i = 0;
 
   while (i < lines.length) {
-    const line = lines[i].trim();
-    if (!line || line.startsWith('//') || line.startsWith('/*') || line.startsWith('*')) {
+    // Collect leading comments / blank lines that belong to the next member
+    const leading: string[] = [];
+    while (i < lines.length && isCommentOrBlank(lines[i])) {
+      leading.push(lines[i]);
       i++;
-      continue;
     }
+    if (i >= lines.length) break;
+
+    const line = lines[i].trim();
 
     if (/^(public|private|protected|static|final|abstract|class|enum|interface|record)\s+/.test(line) ||
         /^[A-Z]/.test(line) ||
         line.includes('(') ||
         line.includes('class ') || line.includes('enum ') || line.includes('interface ')) {
 
-      let memberLines: string[] = [];
+      let memberLines: string[] = [...leading];
       let braceCount = 0;
       let started = false;
 
@@ -143,6 +152,7 @@ function parseMembers(body: string): Member[] {
       const member = classifyMember(memberText);
       if (member) members.push(member);
     } else {
+      // Not a member — discard the leading comments for now (or could treat as other)
       i++;
     }
   }
@@ -158,16 +168,21 @@ function getAccess(text: string): Access {
 }
 
 function classifyMember(text: string): Member | null {
-  const trimmed = text.trim();
-  const access = getAccess(trimmed);
-  const isStatic = /\bstatic\b/.test(trimmed);
-  const firstLine = trimmed.split('\n')[0].trim();
+  // Strip leading comments for classification, but keep full text for output
+  const lines = text.split(/\r?\n/);
+  const codeLines = lines.filter(l => !isCommentOrBlank(l));
+  const codeText = codeLines.join('\n').trim();
+  if (!codeText) return null;
+
+  const access = getAccess(codeText);
+  const isStatic = /\bstatic\b/.test(codeText);
+  const firstLine = codeLines[0]?.trim() || '';
 
   const isNestedType = /\b(class|enum|interface|record)\b/.test(firstLine) && !firstLine.includes('(');
   const isConstructor = /^[A-Z]\w*\s*\(/.test(firstLine) && !/\b(void|int|String|boolean|long|double|float|char|byte|short|Object)\b/.test(firstLine.split('(')[0]);
-  const isProperty = /\b(get|set)\s*\(/.test(trimmed) || /\{[^}]*\b(get|set)\b/.test(trimmed);
-  const isMethod = /\w+\s*\([^)]*\)\s*(\{|;)/.test(trimmed) && !isConstructor && !isNestedType;
-  const isField = /;\s*$/.test(trimmed.split('\n').pop()?.trim() || '') && !isMethod && !isConstructor && !isNestedType;
+  const isProperty = /\b(get|set)\s*\(/.test(codeText) || /\{[^}]*\b(get|set)\b/.test(codeText);
+  const isMethod = /\w+\s*\([^)]*\)\s*(\{|;)/.test(codeText) && !isConstructor && !isNestedType;
+  const isField = /;\s*$/.test(codeLines[codeLines.length - 1]?.trim() || '') && !isMethod && !isConstructor && !isNestedType;
   const isExplicit = /^\w+\.\w+\s*\(/.test(firstLine) || /\b\w+\.\w+\s*\(/.test(firstLine);
 
   let kind: Kind = 'other';
@@ -181,7 +196,7 @@ function classifyMember(text: string): Member | null {
   } else if (isConstructor) {
     kind = 'constructor';
     name = 'ctor';
-    isDefaultConstructor = /\(\s*\)/.test(trimmed);
+    isDefaultConstructor = /\(\s*\)/.test(codeText);
   } else if (isExplicit) {
     kind = 'explicitInterface';
     const m = firstLine.match(/(\w+\.\w+)/);
@@ -214,13 +229,10 @@ function orderMembers(members: Member[]): Member[] {
   const accessOrder: Access[] = ['public', 'protected', 'package', 'private'];
 
   const sortFn = (a: Member, b: Member) => {
-    // Static first
     if (a.isStatic !== b.isStatic) return a.isStatic ? -1 : 1;
-    // Then by access
     const ai = accessOrder.indexOf(a.access);
     const bi = accessOrder.indexOf(b.access);
     if (ai !== bi) return ai - bi;
-    // Then by name
     return a.name.localeCompare(b.name);
   };
 
