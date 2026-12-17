@@ -11,6 +11,13 @@ interface Member {
   propertyName?: string;
   text: string;
   isDefaultConstructor: boolean;
+  originalIndex: number;
+}
+
+export interface ReorganizeResult {
+  text: string;
+  changed: boolean;
+  changeCount: number;
 }
 
 function isSimpleLeadingLine(line: string): boolean {
@@ -37,6 +44,7 @@ function parseMembers(body: string, className?: string): Member[] {
   const members: Member[] = [];
   const lines = body.split(/\r?\n/);
   let i = 0;
+  let memberIndex = 0;
 
   while (i < lines.length) {
     const leading: string[] = [];
@@ -108,7 +116,10 @@ function parseMembers(body: string, className?: string): Member[] {
 
       const memberText = memberLines.join('\n');
       const member = classifyMember(memberText, className);
-      if (member) members.push(member);
+      if (member) {
+        member.originalIndex = memberIndex++;
+        members.push(member);
+      }
     } else {
       i++;
     }
@@ -123,7 +134,6 @@ function isLeadingForClassify(line: string): boolean {
 }
 
 function extractName(codeLines: string[], isField: boolean): string {
-  // Prefer a line that looks like a real declaration (has an access modifier or return type)
   const declarationLines = codeLines.filter(l => {
     const t = l.trim();
     return t && !isLeadingForClassify(l) &&
@@ -140,8 +150,6 @@ function extractName(codeLines: string[], isField: boolean): string {
       const m = t.match(/\b([A-Za-z_]\w*)\s*[=;]/);
       if (m) return m[1];
     } else {
-      // Method/constructor: identifier immediately before (
-      // Skip if the ( is part of an annotation (preceded by @)
       const m = t.match(/(?<!@)\b([A-Za-z_]\w*)\s*\(/);
       if (m) return m[1];
     }
@@ -214,11 +222,11 @@ function classifyMember(text: string, className?: string): Member | null {
     isStatic,
     name,
     text: text.trimEnd(),
-    isDefaultConstructor
+    isDefaultConstructor,
+    originalIndex: 0
   };
 }
 
-/** Promote methods to properties only when getXxx/setXxx matches a real private field. */
 function promoteProperties(members: Member[]): Member[] {
   const privateFields = new Set(
     members
@@ -290,11 +298,25 @@ function orderMembers(members: Member[]): Member[] {
   ];
 }
 
-/** Pure function for testing: reorganizes a class body string. */
-export function reorganizeClassBody(classBody: string, className?: string): string {
+function countMovedMembers(original: Member[], ordered: Member[]): number {
+  let moved = 0;
+  for (let i = 0; i < ordered.length; i++) {
+    if (ordered[i].originalIndex !== i) moved++;
+  }
+  return moved;
+}
+
+/** Pure function for testing: reorganizes a class body and reports changes. */
+export function reorganizeClassBody(classBody: string, className?: string): ReorganizeResult {
   const members = parseMembers(classBody, className);
   const ordered = orderMembers(members);
-  return ordered.map(m => m.text).join('\n\n') + '\n';
+  const text = ordered.map(m => m.text).join('\n\n') + '\n';
+  const changeCount = countMovedMembers(members, ordered);
+  return {
+    text,
+    changed: changeCount > 0,
+    changeCount
+  };
 }
 
 export async function reorganizeMembers(editor: vscode.TextEditor): Promise<void> {
@@ -322,9 +344,14 @@ export async function reorganizeMembers(editor: vscode.TextEditor): Promise<void
   const classBody = text.substring(classStart, classEnd);
   const after = text.substring(classEnd);
 
-  const newBody = reorganizeClassBody(classBody, className);
+  const result = reorganizeClassBody(classBody, className);
 
-  const newText = before + '\n' + newBody + after;
+  if (!result.changed) {
+    vscode.window.showInformationMessage('Members are already organized.');
+    return;
+  }
+
+  const newText = before + '\n' + result.text + after;
 
   const fullRange = new vscode.Range(doc.positionAt(0), doc.positionAt(text.length));
   await editor.edit(edit => {
