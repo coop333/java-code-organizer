@@ -137,6 +137,17 @@ function extractName(codeLines: string[], isField: boolean): string {
   return 'unknown';
 }
 
+function isConstructorLine(firstLine: string, className?: string): boolean {
+  if (!className) {
+    return /^(?:public|private|protected|\s)*[A-Z]\w*\s*\(/.test(firstLine);
+  }
+  // Strip optional modifiers and whitespace, then check for ClassName(
+  const stripped = firstLine
+    .replace(/^(?:public|private|protected|static|final|abstract|synchronized|native|strictfp)\s+/g, '')
+    .trim();
+  return stripped.startsWith(className + '(') || stripped.startsWith(className + ' (');
+}
+
 function classifyMember(text: string, className?: string): Member | null {
   const lines = text.split(/\r?\n/);
   const codeLines = lines.filter(l => !isLeadingForClassify(l));
@@ -149,19 +160,7 @@ function classifyMember(text: string, className?: string): Member | null {
   const lastLine = codeLines[codeLines.length - 1]?.trim() || '';
 
   const isNestedType = /\b(class|enum|interface|record)\b/.test(firstLine) && !firstLine.includes('(');
-
-  // Constructor: optional modifiers + class name + (
-  let isConstructor = false;
-  if (className) {
-    const ctorPattern = new RegExp(
-      '^(?:public|private|protected|static|final|abstract|synchronized|native|strictfp|\\s)*' +
-      className +
-      '\\s*\\('
-    );
-    isConstructor = ctorPattern.test(firstLine);
-  } else {
-    isConstructor = /^(?:public|private|protected|\s)*[A-Z]\w*\s*\(/.test(firstLine);
-  }
+  const isConstructor = isConstructorLine(firstLine, className);
 
   const looksLikeMethodDecl = /\w+\s*\([^)]*\)\s*(\{|;)/.test(codeText);
   const isField = lastLine.endsWith(';') && !looksLikeMethodDecl && !isNestedType && !isConstructor;
