@@ -90,30 +90,59 @@ public class UnorganizedPerson {
 }
 
 /**
- * Package-private helper class in the same file.
+ * Package-private helper class with mixed members.
  */
 class PersonHelper {
 
+    public void setLabel(String label) {
+        this.label = label;
+    }
+
     private String label;
+
+    public PersonHelper(String label) {
+        this.label = label;
+    }
 
     public PersonHelper() {
     }
+
+    private int priority;
 
     public String getLabel() {
         return label;
     }
 
-    public void setLabel(String label) {
-        this.label = label;
+    void reset() {
     }
+
+    private static final String DEFAULT_LABEL = "none";
 }
 
 /**
- * Another top-level class in the same compilation unit.
+ * Protected top-level class with unorganized members.
  */
-class PersonValidator {
+protected class PersonValidator {
 
     public boolean isValid(UnorganizedPerson person) {
         return person != null;
     }
+
+    private String rule;
+
+    protected PersonValidator() {
+    }
+
+    public PersonValidator(String rule) {
+        this.rule = rule;
+    }
+
+    public String getRule() {
+        return rule;
+    }
+
+    private void loadRules() {
+    }
+
+    static int validationCount;
 }
