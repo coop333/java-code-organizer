@@ -161,6 +161,13 @@ function orderMembers(members: Member[]): Member[] {
   ];
 }
 
+/** Pure function for testing: reorganizes a class body string. */
+export function reorganizeClassBody(classBody: string): string {
+  const members = parseMembers(classBody);
+  const ordered = orderMembers(members);
+  return ordered.map(m => m.text).join('\n\n') + '\n';
+}
+
 export async function reorganizeMembers(editor: vscode.TextEditor): Promise<void> {
   const doc = editor.document;
   const text = doc.getText();
@@ -185,9 +192,7 @@ export async function reorganizeMembers(editor: vscode.TextEditor): Promise<void
   const classBody = text.substring(classStart, classEnd);
   const after = text.substring(classEnd);
 
-  const members = parseMembers(classBody);
-  const ordered = orderMembers(members);
-  const newBody = ordered.map(m => m.text).join('\n\n') + '\n';
+  const newBody = reorganizeClassBody(classBody);
 
   const newText = before + '\n' + newBody + after;
 
