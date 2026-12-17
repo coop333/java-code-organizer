@@ -38,3 +38,13 @@ The member reorganizer uses a lightweight parser suitable for typical classes. C
 1. `npm install`
 2. `npm run compile`
 3. Press `F5` to launch the Extension Development Host.
+
+## Tests
+
+Fixture-based Mocha tests live in `src/test/`. Run with:
+
+```bash
+npm test
+```
+
+Fixtures are inspired by real-world Java class patterns (fields, constructors, getters/setters, methods, and Javadoc).
