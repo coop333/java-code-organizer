@@ -150,10 +150,10 @@ function classifyMember(text: string, className?: string): Member | null {
 
   const isNestedType = /\b(class|enum|interface|record)\b/.test(firstLine) && !firstLine.includes('(');
 
-  // Constructor: matches the class name followed by (
+  // Constructor: optional access modifiers + class name + (
   const ctorPattern = className
-    ? new RegExp(`^${className}\s*\\(`)
-    : /^[A-Z]\w*\s*\(/;
+    ? new RegExp(`^(?:public|private|protected|static|final|abstract|synchronized|native|strictfp|\s)*${className}\\s*\\(`)
+    : /^(?:public|private|protected|\s)*[A-Z]\w*\s*\(/;
   const isConstructor = ctorPattern.test(firstLine);
 
   const looksLikeMethodDecl = /\w+\s*\([^)]*\)\s*(\{|;)/.test(codeText);
