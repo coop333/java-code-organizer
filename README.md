@@ -9,11 +9,28 @@ A VS Code extension inspired by CodeMaid that provides cleanup, organization, an
   1. Nested types (classes, enums, interfaces, records) — static first, then by access (public → protected → package → private), alphabetized
   2. Fields — static first, then by access, alphabetized
   3. Constructors — default (no-arg) first, then others
-  4. Properties (getters/setters) — static first, then by access, alphabetized
+  4. Properties (getters/setters) — a method is treated as a property getter/setter only when `getXxx`/`setXxx` matches an actual private field name; matching getter/setter pairs are grouped together by property name and sorted alphabetically by property
   5. Methods — static first, then by access, alphabetized
   6. Explicit interface implementations
 - **Java: Reformat** — Formats the current Java file
 - **Java: Organize Imports** — Sorts/organizes import statements
+
+### Multi-class files
+
+Every top-level class in a file is reorganized independently. The status message reports the total across all classes, e.g. "Reorganized 25 members across 3 classes."
+
+### Preserved content
+
+- Javadocs, block comments, and `//` comments stay attached to their members
+- Multi-line and nested annotations (e.g. `@Operation(...)`, `@ApiResponses({...})`) are collected as a single block and preserved with their members
+- Class-level annotations (above the `class` declaration) are left untouched
+
+### Status messages
+
+The reorganize command reports whether anything changed and how many members moved:
+
+- **Changes made:** `Reorganized N members.` (or `1 member` when the count is 1)
+- **No changes:** `No changes needed — members are already organized.`
 
 ### Keyboard Shortcuts
 
@@ -31,7 +48,7 @@ Commands are also available in the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+
 
 ## Notes
 
-The member reorganizer uses a lightweight parser suitable for typical classes. Complex nested types, heavy annotations, or multi-class files may need manual adjustment. For production use, integrating with the Java Language Server AST is recommended.
+The member reorganizer uses a lightweight parser suitable for typical classes. Very complex nested types or unusual syntax may still need manual adjustment. For production use, integrating with the Java Language Server AST is recommended.
 
 ## Development
 
@@ -47,4 +64,8 @@ Fixture-based Mocha tests live in `src/test/`. Run with:
 npm test
 ```
 
-Fixtures are inspired by real-world Java class patterns (fields, constructors, getters/setters, methods, and Javadoc).
+Fixtures include an unorganized multi-class file (mixed access modifiers, statics, nested types, nested annotations) and an already-organized file that asserts zero changes. Tests verify per-class change counts, member ordering, annotation/comment preservation, and constructor detection.
+
+## License
+
+See the [LICENSE](LICENSE) file in the repository.

@@ -8,8 +8,28 @@ interface Member {
   access: Access;
   isStatic: boolean;
   name: string;
+  propertyName?: string;
   text: string;
   isDefaultConstructor: boolean;
+  originalIndex: number;
+}
+
+export interface ReorganizeResult {
+  text: string;
+  changed: boolean;
+  changeCount: number;
+}
+
+export interface ClassReorganizeResult {
+  className: string;
+  changed: boolean;
+  changeCount: number;
+}
+
+interface ClassSpan {
+  name: string;
+  bodyStart: number;
+  bodyEnd: number;
 }
 
 function isSimpleLeadingLine(line: string): boolean {
@@ -32,15 +52,43 @@ function getAccess(text: string): Access {
   return 'package';
 }
 
-function parseMembers(body: string): Member[] {
+function findTopLevelClasses(text: string): ClassSpan[] {
+  const spans: ClassSpan[] = [];
+  const classRegex = /(?:^|\n)\s*(?:public|private|protected|static|final|abstract|\s)*class\s+(\w+)/g;
+  let match: RegExpExecArray | null;
+
+  while ((match = classRegex.exec(text)) !== null) {
+    const name = match[1];
+    let bracePos = text.indexOf('{', match.index + match[0].length - 1);
+    if (bracePos === -1) continue;
+
+    let braceCount = 1;
+    let end = bracePos + 1;
+    for (let i = end; i < text.length && braceCount > 0; i++) {
+      if (text[i] === '{') braceCount++;
+      else if (text[i] === '}') braceCount--;
+      end = i;
+    }
+
+    spans.push({
+      name,
+      bodyStart: bracePos + 1,
+      bodyEnd: end
+    });
+  }
+
+  return spans;
+}
+
+function parseMembers(body: string, className?: string): Member[] {
   const members: Member[] = [];
   const lines = body.split(/\r?\n/);
   let i = 0;
+  let memberIndex = 0;
 
   while (i < lines.length) {
     const leading: string[] = [];
 
-    // Collect comments, blanks, and complete multi-line annotations
     while (i < lines.length) {
       const line = lines[i];
       const trimmed = line.trim();
@@ -52,7 +100,6 @@ function parseMembers(body: string): Member[] {
       }
 
       if (startsAnnotation(line)) {
-        // Start of annotation — consume until balanced parens/braces
         let paren = 0;
         let brace = 0;
         let bracket = 0;
@@ -70,11 +117,9 @@ function parseMembers(body: string): Member[] {
             else if (ch === ']') bracket--;
           }
           i++;
-          // Simple single-line annotation with no open groups
           if (!started && !l.trim().endsWith('(') && !l.trim().endsWith('{') && !l.trim().endsWith('[')) {
             break;
           }
-          // Multi-line: continue until all groups closed
           if (started && paren <= 0 && brace <= 0 && bracket <= 0) {
             break;
           }
@@ -82,7 +127,7 @@ function parseMembers(body: string): Member[] {
         continue;
       }
 
-      break; // not leading
+      break;
     }
 
     if (i >= lines.length) break;
@@ -110,8 +155,11 @@ function parseMembers(body: string): Member[] {
       }
 
       const memberText = memberLines.join('\n');
-      const member = classifyMember(memberText);
-      if (member) members.push(member);
+      const member = classifyMember(memberText, className);
+      if (member) {
+        member.originalIndex = memberIndex++;
+        members.push(member);
+      }
     } else {
       i++;
     }
@@ -125,7 +173,41 @@ function isLeadingForClassify(line: string): boolean {
   return !t || t.startsWith('//') || t.startsWith('/*') || t.startsWith('*') || t.startsWith('*/') || t.startsWith('@');
 }
 
-function classifyMember(text: string): Member | null {
+function extractName(codeLines: string[], isField: boolean): string {
+  const declarationLines = codeLines.filter(l => {
+    const t = l.trim();
+    return t && !isLeadingForClassify(l) &&
+      /^(public|private|protected|static|final|abstract|synchronized|native|strictfp|\w+)/.test(t);
+  });
+
+  const linesToSearch = declarationLines.length > 0 ? declarationLines : codeLines;
+
+  for (const line of linesToSearch) {
+    const t = line.trim();
+    if (!t || isLeadingForClassify(line)) continue;
+
+    if (isField) {
+      const m = t.match(/\b([A-Za-z_]\w*)\s*[=;]/);
+      if (m) return m[1];
+    } else {
+      const m = t.match(/(?<!@)\b([A-Za-z_]\w*)\s*\(/);
+      if (m) return m[1];
+    }
+  }
+  return 'unknown';
+}
+
+function isConstructorLine(firstLine: string, className?: string): boolean {
+  if (!className) {
+    return /^(?:public|private|protected|\s)*[A-Z]\w*\s*\(/.test(firstLine);
+  }
+  const stripped = firstLine
+    .replace(/^(?:public|private|protected|static|final|abstract|synchronized|native|strictfp)\s+/g, '')
+    .trim();
+  return stripped.startsWith(className + '(') || stripped.startsWith(className + ' (');
+}
+
+function classifyMember(text: string, className?: string): Member | null {
   const lines = text.split(/\r?\n/);
   const codeLines = lines.filter(l => !isLeadingForClassify(l));
   const codeText = codeLines.join('\n').trim();
@@ -134,13 +216,16 @@ function classifyMember(text: string): Member | null {
   const access = getAccess(codeText);
   const isStatic = /\bstatic\b/.test(codeText);
   const firstLine = codeLines[0]?.trim() || '';
+  const lastLine = codeLines[codeLines.length - 1]?.trim() || '';
 
   const isNestedType = /\b(class|enum|interface|record)\b/.test(firstLine) && !firstLine.includes('(');
-  const isConstructor = /^[A-Z]\w*\s*\(/.test(firstLine) && !/\b(void|int|String|boolean|long|double|float|char|byte|short|Object)\b/.test(firstLine.split('(')[0]);
-  const isProperty = /\b(get|set)\s*\(/.test(codeText) || /\{[^}]*\b(get|set)\b/.test(codeText);
-  const isMethod = /\w+\s*\([^)]*\)\s*(\{|;)/.test(codeText) && !isConstructor && !isNestedType;
-  const isField = /;\s*$/.test(codeLines[codeLines.length - 1]?.trim() || '') && !isMethod && !isConstructor && !isNestedType;
-  const isExplicit = /^\w+\.\w+\s*\(/.test(firstLine) || /\b\w+\.\w+\s*\(/.test(firstLine);
+  const isConstructor = isConstructorLine(firstLine, className);
+
+  const looksLikeMethodDecl = /\w+\s*\([^)]*\)\s*(\{|;)/.test(codeText);
+  const isField = lastLine.endsWith(';') && !looksLikeMethodDecl && !isNestedType && !isConstructor;
+
+  const isMethod = looksLikeMethodDecl && !isConstructor && !isNestedType && !isField;
+  const isExplicit = /^\w+\.\w+\s*\(/.test(firstLine);
 
   let kind: Kind = 'other';
   let name = 'unknown';
@@ -152,24 +237,23 @@ function classifyMember(text: string): Member | null {
     name = m ? m[2] : 'type';
   } else if (isConstructor) {
     kind = 'constructor';
-    name = 'ctor';
+    name = className || 'ctor';
     isDefaultConstructor = /\(\s*\)/.test(codeText);
   } else if (isExplicit) {
     kind = 'explicitInterface';
     const m = firstLine.match(/(\w+\.\w+)/);
     name = m ? m[1] : 'explicit';
-  } else if (isProperty) {
-    kind = 'property';
-    const m = firstLine.match(/\b(\w+)\s*\(/);
-    name = m ? m[1] : 'prop';
-  } else if (isMethod) {
-    kind = 'method';
-    const m = firstLine.match(/\b(\w+)\s*\(/);
-    name = m ? m[1] : 'method';
   } else if (isField) {
     kind = 'field';
-    const m = firstLine.match(/\b(\w+)\s*[=;]/);
-    name = m ? m[1] : 'field';
+    name = extractName(codeLines, true);
+  } else if (isMethod) {
+    kind = 'method';
+    name = extractName(codeLines, false);
+  } else {
+    if (lastLine.endsWith(';')) {
+      kind = 'field';
+      name = extractName(codeLines, true);
+    }
   }
 
   return {
@@ -178,11 +262,39 @@ function classifyMember(text: string): Member | null {
     isStatic,
     name,
     text: text.trimEnd(),
-    isDefaultConstructor
+    isDefaultConstructor,
+    originalIndex: 0
   };
 }
 
+function promoteProperties(members: Member[]): Member[] {
+  const privateFields = new Set(
+    members
+      .filter(m => m.kind === 'field' && m.access === 'private')
+      .map(m => m.name.toLowerCase())
+  );
+
+  return members.map(m => {
+    if (m.kind !== 'method') return m;
+
+    const match = m.name.match(/^(get|set)([A-Z]\w*)$/);
+    if (!match) return m;
+
+    const base = match[2];
+    const baseLower = base.charAt(0).toLowerCase() + base.slice(1);
+    if (!privateFields.has(baseLower)) return m;
+
+    return {
+      ...m,
+      kind: 'property' as Kind,
+      propertyName: baseLower
+    };
+  });
+}
+
 function orderMembers(members: Member[]): Member[] {
+  const withProps = promoteProperties(members);
+
   const accessOrder: Access[] = ['public', 'protected', 'package', 'private'];
 
   const sortFn = (a: Member, b: Member) => {
@@ -193,66 +305,106 @@ function orderMembers(members: Member[]): Member[] {
     return a.name.localeCompare(b.name);
   };
 
-  const nested = members.filter(m => m.kind === 'nestedType').sort(sortFn);
-  const fields = members.filter(m => m.kind === 'field').sort(sortFn);
-  const constructors = members.filter(m => m.kind === 'constructor').sort((a, b) => {
+  const nested = withProps.filter(m => m.kind === 'nestedType').sort(sortFn);
+  const fields = withProps.filter(m => m.kind === 'field').sort(sortFn);
+  const constructors = withProps.filter(m => m.kind === 'constructor').sort((a, b) => {
     if (a.isDefaultConstructor && !b.isDefaultConstructor) return -1;
     if (!a.isDefaultConstructor && b.isDefaultConstructor) return 1;
     return a.text.localeCompare(b.text);
   });
-  const properties = members.filter(m => m.kind === 'property').sort(sortFn);
-  const methods = members.filter(m => m.kind === 'method').sort(sortFn);
-  const explicit = members.filter(m => m.kind === 'explicitInterface').sort(sortFn);
-  const other = members.filter(m => m.kind === 'other');
+
+  const propertyMap = new Map<string, Member[]>();
+  for (const m of withProps.filter(x => x.kind === 'property')) {
+    const key = m.propertyName || m.name;
+    if (!propertyMap.has(key)) propertyMap.set(key, []);
+    propertyMap.get(key)!.push(m);
+  }
+  const propertyGroups = Array.from(propertyMap.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .flatMap(([, group]) => group.sort((a, b) => a.name.localeCompare(b.name)));
+
+  const methods = withProps.filter(m => m.kind === 'method').sort(sortFn);
+  const explicit = withProps.filter(m => m.kind === 'explicitInterface').sort(sortFn);
+  const other = withProps.filter(m => m.kind === 'other');
 
   return [
     ...nested,
     ...fields,
     ...constructors,
-    ...properties,
+    ...propertyGroups,
     ...methods,
     ...explicit,
     ...other
   ];
 }
 
-/** Pure function for testing: reorganizes a class body string. */
-export function reorganizeClassBody(classBody: string): string {
-  const members = parseMembers(classBody);
+function countMovedMembers(original: Member[], ordered: Member[]): number {
+  let moved = 0;
+  for (let i = 0; i < ordered.length; i++) {
+    if (ordered[i].originalIndex !== i) moved++;
+  }
+  return moved;
+}
+
+/** Pure function for testing: reorganizes a class body and reports changes. */
+export function reorganizeClassBody(classBody: string, className?: string): ReorganizeResult {
+  const members = parseMembers(classBody, className);
   const ordered = orderMembers(members);
-  return ordered.map(m => m.text).join('\n\n') + '\n';
+  const text = ordered.map(m => m.text).join('\n\n') + '\n';
+  const changeCount = countMovedMembers(members, ordered);
+  return {
+    text,
+    changed: changeCount > 0,
+    changeCount
+  };
+}
+
+/** Pure function for testing: reorganizes every top-level class and returns per-class results. */
+export function reorganizeAllClasses(fullText: string): ClassReorganizeResult[] {
+  const classes = findTopLevelClasses(fullText);
+  return classes.map(cls => {
+    const body = fullText.substring(cls.bodyStart, cls.bodyEnd);
+    const result = reorganizeClassBody(body, cls.name);
+    return {
+      className: cls.name,
+      changed: result.changed,
+      changeCount: result.changeCount
+    };
+  });
 }
 
 export async function reorganizeMembers(editor: vscode.TextEditor): Promise<void> {
   const doc = editor.document;
-  const text = doc.getText();
+  let text = doc.getText();
 
-  const classMatch = text.match(/class\s+\w+\s*(?:extends\s+\w+)?\s*(?:implements\s+[^{]+)?\s*\{/);
-  if (!classMatch || classMatch.index === undefined) {
+  const classes = findTopLevelClasses(text);
+  if (classes.length === 0) {
     vscode.window.showWarningMessage('Could not find a class to reorganize.');
     return;
   }
 
-  const classStart = classMatch.index + classMatch[0].length;
-  let braceCount = 1;
-  let classEnd = classStart;
-
-  for (let i = classStart; i < text.length && braceCount > 0; i++) {
-    if (text[i] === '{') braceCount++;
-    else if (text[i] === '}') braceCount--;
-    classEnd = i;
+  let totalChanges = 0;
+  for (let i = classes.length - 1; i >= 0; i--) {
+    const cls = classes[i];
+    const body = text.substring(cls.bodyStart, cls.bodyEnd);
+    const result = reorganizeClassBody(body, cls.name);
+    if (result.changed) {
+      text = text.substring(0, cls.bodyStart) + '\n' + result.text + text.substring(cls.bodyEnd);
+      totalChanges += result.changeCount;
+    }
   }
 
-  const before = text.substring(0, classStart);
-  const classBody = text.substring(classStart, classEnd);
-  const after = text.substring(classEnd);
+  if (totalChanges === 0) {
+    vscode.window.showInformationMessage('No changes needed — members are already organized.');
+    return;
+  }
 
-  const newBody = reorganizeClassBody(classBody);
-
-  const newText = before + '\n' + newBody + after;
-
-  const fullRange = new vscode.Range(doc.positionAt(0), doc.positionAt(text.length));
+  const fullRange = new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length));
   await editor.edit(edit => {
-    edit.replace(fullRange, newText);
+    edit.replace(fullRange, text);
   });
+
+  const noun = totalChanges === 1 ? 'member' : 'members';
+  const classNoun = classes.length === 1 ? 'class' : 'classes';
+  vscode.window.showInformationMessage(`Reorganized ${totalChanges} ${noun} across ${classes.length} ${classNoun}.`);
 }
