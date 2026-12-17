@@ -20,6 +20,12 @@ export interface ReorganizeResult {
   changeCount: number;
 }
 
+interface ClassSpan {
+  name: string;
+  bodyStart: number;
+  bodyEnd: number;
+}
+
 function isSimpleLeadingLine(line: string): boolean {
   const t = line.trim();
   return !t ||
@@ -38,6 +44,35 @@ function getAccess(text: string): Access {
   if (/\bprotected\b/.test(text)) return 'protected';
   if (/\bpublic\b/.test(text)) return 'public';
   return 'package';
+}
+
+function findTopLevelClasses(text: string): ClassSpan[] {
+  const spans: ClassSpan[] = [];
+  const classRegex = /(?:^|\n)\s*(?:public|private|protected|static|final|abstract|\s)*class\s+(\w+)/g;
+  let match: RegExpExecArray | null;
+
+  while ((match = classRegex.exec(text)) !== null) {
+    const name = match[1];
+    // Find the opening brace of this class
+    let bracePos = text.indexOf('{', match.index + match[0].length - 1);
+    if (bracePos === -1) continue;
+
+    let braceCount = 1;
+    let end = bracePos + 1;
+    for (let i = end; i < text.length && braceCount > 0; i++) {
+      if (text[i] === '{') braceCount++;
+      else if (text[i] === '}') braceCount--;
+      end = i;
+    }
+
+    spans.push({
+      name,
+      bodyStart: bracePos + 1,
+      bodyEnd: end
+    });
+  }
+
+  return spans;
 }
 
 function parseMembers(body: string, className?: string): Member[] {
@@ -321,44 +356,37 @@ export function reorganizeClassBody(classBody: string, className?: string): Reor
 
 export async function reorganizeMembers(editor: vscode.TextEditor): Promise<void> {
   const doc = editor.document;
-  const text = doc.getText();
+  let text = doc.getText();
 
-  const classMatch = text.match(/class\s+(\w+)\s*(?:extends\s+\w+)?\s*(?:implements\s+[^{]+)?\s*\{/);
-  if (!classMatch || classMatch.index === undefined) {
+  const classes = findTopLevelClasses(text);
+  if (classes.length === 0) {
     vscode.window.showWarningMessage('Could not find a class to reorganize.');
     return;
   }
 
-  const className = classMatch[1];
-  const classStart = classMatch.index + classMatch[0].length;
-  let braceCount = 1;
-  let classEnd = classStart;
-
-  for (let i = classStart; i < text.length && braceCount > 0; i++) {
-    if (text[i] === '{') braceCount++;
-    else if (text[i] === '}') braceCount--;
-    classEnd = i;
+  // Process from the end so earlier offsets stay valid
+  let totalChanges = 0;
+  for (let i = classes.length - 1; i >= 0; i--) {
+    const cls = classes[i];
+    const body = text.substring(cls.bodyStart, cls.bodyEnd);
+    const result = reorganizeClassBody(body, cls.name);
+    if (result.changed) {
+      text = text.substring(0, cls.bodyStart) + '\n' + result.text + text.substring(cls.bodyEnd);
+      totalChanges += result.changeCount;
+    }
   }
 
-  const before = text.substring(0, classStart);
-  const classBody = text.substring(classStart, classEnd);
-  const after = text.substring(classEnd);
-
-  const result = reorganizeClassBody(classBody, className);
-
-  if (!result.changed) {
+  if (totalChanges === 0) {
     vscode.window.showInformationMessage('No changes needed — members are already organized.');
     return;
   }
 
-  const newText = before + '\n' + result.text + after;
-
-  const fullRange = new vscode.Range(doc.positionAt(0), doc.positionAt(text.length));
+  const fullRange = new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length));
   await editor.edit(edit => {
-    edit.replace(fullRange, newText);
+    edit.replace(fullRange, text);
   });
 
-  const count = result.changeCount;
-  const noun = count === 1 ? 'member' : 'members';
-  vscode.window.showInformationMessage(`Reorganized ${count} ${noun}.`);
+  const noun = totalChanges === 1 ? 'member' : 'members';
+  const classNoun = classes.length === 1 ? 'class' : 'classes';
+  vscode.window.showInformationMessage(`Reorganized ${totalChanges} ${noun} across ${classes.length} ${classNoun}.`);
 }
