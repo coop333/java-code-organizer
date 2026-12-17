@@ -40,7 +40,6 @@ function parseMembers(body: string): Member[] {
   while (i < lines.length) {
     const leading: string[] = [];
 
-    // Collect comments, blanks, and complete multi-line annotations
     while (i < lines.length) {
       const line = lines[i];
       const trimmed = line.trim();
@@ -52,7 +51,6 @@ function parseMembers(body: string): Member[] {
       }
 
       if (startsAnnotation(line)) {
-        // Start of annotation — consume until balanced parens/braces
         let paren = 0;
         let brace = 0;
         let bracket = 0;
@@ -70,11 +68,9 @@ function parseMembers(body: string): Member[] {
             else if (ch === ']') bracket--;
           }
           i++;
-          // Simple single-line annotation with no open groups
           if (!started && !l.trim().endsWith('(') && !l.trim().endsWith('{') && !l.trim().endsWith('[')) {
             break;
           }
-          // Multi-line: continue until all groups closed
           if (started && paren <= 0 && brace <= 0 && bracket <= 0) {
             break;
           }
@@ -82,7 +78,7 @@ function parseMembers(body: string): Member[] {
         continue;
       }
 
-      break; // not leading
+      break;
     }
 
     if (i >= lines.length) break;
@@ -125,6 +121,25 @@ function isLeadingForClassify(line: string): boolean {
   return !t || t.startsWith('//') || t.startsWith('/*') || t.startsWith('*') || t.startsWith('*/') || t.startsWith('@');
 }
 
+function extractName(codeLines: string[], isField: boolean): string {
+  // Prefer the first non-annotation, non-comment line
+  for (const line of codeLines) {
+    const t = line.trim();
+    if (!t || isLeadingForClassify(line)) continue;
+
+    if (isField) {
+      // Field: last identifier before = or ;
+      const m = t.match(/\b([A-Za-z_]\w*)\s*[=;]/);
+      if (m) return m[1];
+    } else {
+      // Method / constructor: identifier immediately before (
+      const m = t.match(/\b([A-Za-z_]\w*)\s*\(/);
+      if (m) return m[1];
+    }
+  }
+  return 'unknown';
+}
+
 function classifyMember(text: string): Member | null {
   const lines = text.split(/\r?\n/);
   const codeLines = lines.filter(l => !isLeadingForClassify(l));
@@ -134,13 +149,18 @@ function classifyMember(text: string): Member | null {
   const access = getAccess(codeText);
   const isStatic = /\bstatic\b/.test(codeText);
   const firstLine = codeLines[0]?.trim() || '';
+  const lastLine = codeLines[codeLines.length - 1]?.trim() || '';
 
   const isNestedType = /\b(class|enum|interface|record)\b/.test(firstLine) && !firstLine.includes('(');
   const isConstructor = /^[A-Z]\w*\s*\(/.test(firstLine) && !/\b(void|int|String|boolean|long|double|float|char|byte|short|Object)\b/.test(firstLine.split('(')[0]);
+
+  // Field: ends with ; and does not look like a method declaration (no parameter list followed by { or method-style ;)
+  const looksLikeMethodDecl = /\w+\s*\([^)]*\)\s*(\{|;)/.test(codeText);
+  const isField = lastLine.endsWith(';') && !looksLikeMethodDecl && !isNestedType && !isConstructor;
+
+  const isMethod = looksLikeMethodDecl && !isConstructor && !isNestedType && !isField;
   const isProperty = /\b(get|set)\s*\(/.test(codeText) || /\{[^}]*\b(get|set)\b/.test(codeText);
-  const isMethod = /\w+\s*\([^)]*\)\s*(\{|;)/.test(codeText) && !isConstructor && !isNestedType;
-  const isField = /;\s*$/.test(codeLines[codeLines.length - 1]?.trim() || '') && !isMethod && !isConstructor && !isNestedType;
-  const isExplicit = /^\w+\.\w+\s*\(/.test(firstLine) || /\b\w+\.\w+\s*\(/.test(firstLine);
+  const isExplicit = /^\w+\.\w+\s*\(/.test(firstLine);
 
   let kind: Kind = 'other';
   let name = 'unknown';
@@ -158,18 +178,21 @@ function classifyMember(text: string): Member | null {
     kind = 'explicitInterface';
     const m = firstLine.match(/(\w+\.\w+)/);
     name = m ? m[1] : 'explicit';
-  } else if (isProperty) {
-    kind = 'property';
-    const m = firstLine.match(/\b(\w+)\s*\(/);
-    name = m ? m[1] : 'prop';
-  } else if (isMethod) {
-    kind = 'method';
-    const m = firstLine.match(/\b(\w+)\s*\(/);
-    name = m ? m[1] : 'method';
   } else if (isField) {
     kind = 'field';
-    const m = firstLine.match(/\b(\w+)\s*[=;]/);
-    name = m ? m[1] : 'field';
+    name = extractName(codeLines, true);
+  } else if (isProperty) {
+    kind = 'property';
+    name = extractName(codeLines, false);
+  } else if (isMethod) {
+    kind = 'method';
+    name = extractName(codeLines, false);
+  } else {
+    // Fallback: if it ends with ; treat as field
+    if (lastLine.endsWith(';')) {
+      kind = 'field';
+      name = extractName(codeLines, true);
+    }
   }
 
   return {
@@ -186,10 +209,13 @@ function orderMembers(members: Member[]): Member[] {
   const accessOrder: Access[] = ['public', 'protected', 'package', 'private'];
 
   const sortFn = (a: Member, b: Member) => {
+    // Static first within the same kind
     if (a.isStatic !== b.isStatic) return a.isStatic ? -1 : 1;
+    // Then by access
     const ai = accessOrder.indexOf(a.access);
     const bi = accessOrder.indexOf(b.access);
     if (ai !== bi) return ai - bi;
+    // Then alphabetically by name
     return a.name.localeCompare(b.name);
   };
 
@@ -207,10 +233,10 @@ function orderMembers(members: Member[]): Member[] {
 
   return [
     ...nested,
-    ...fields,
+    ...fields,          // fields (incl. private static / final constants) at the top
     ...constructors,
     ...properties,
-    ...methods,
+    ...methods,         // alphabetized within access/static groups
     ...explicit,
     ...other
   ];
